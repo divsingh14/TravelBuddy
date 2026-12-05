@@ -120,3 +120,26 @@ class AlertsSettingsPayload(BaseModel):
 
 class ReminderTogglePayload(BaseModel):
     enabled: bool
+
+
+class AuthRegisterRequest(BaseModel):
+    email: str
+    password: str
+
+
+class AuthLoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class UserPublic(BaseModel):
+    id: str
+    email: str
+    alerts_enabled: bool
+    created_at: str
+
+
+class AuthResponse(BaseModel):
+    user: UserPublic
+    access_token: str
+    token_type: str = "bearer"

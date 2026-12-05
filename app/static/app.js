@@ -1,10 +1,22 @@
 (() => {
-  const PROFILE_KEY = "tb_consumer_profile_v3";
-  const RECENT_KEY = "tb_recent_places_v1";
-  const SINCE_ID_KEY = "tb_notif_since_id_v1";
-  const ALERTS_KEY = "tb_alerts_enabled_v1";
+  const PROFILE_KEY_PREFIX = "tb_consumer_profile_v3_";
+  const SINCE_ID_KEY_PREFIX = "tb_notif_since_id_v1_";
 
   const el = {
+    authView: document.getElementById("authView"),
+    appView: document.getElementById("appView"),
+    authTabs: document.getElementById("authTabs"),
+    loginTabBtn: document.getElementById("loginTabBtn"),
+    registerTabBtn: document.getElementById("registerTabBtn"),
+    authForm: document.getElementById("authForm"),
+    authEmail: document.getElementById("authEmail"),
+    authPassword: document.getElementById("authPassword"),
+    confirmPasswordWrap: document.getElementById("confirmPasswordWrap"),
+    authConfirmPassword: document.getElementById("authConfirmPassword"),
+    authError: document.getElementById("authError"),
+    authSubmitBtn: document.getElementById("authSubmitBtn"),
+    userEmailLabel: document.getElementById("userEmailLabel"),
+    logoutBtn: document.getElementById("logoutBtn"),
     masterAlertsToggle: document.getElementById("masterAlertsToggle"),
     alertsStatusBadge: document.getElementById("alertsStatusBadge"),
     originInput: document.getElementById("originInput"),
@@ -45,29 +57,47 @@
     toastCloseBtn: document.getElementById("toastCloseBtn"),
   };
 
-  let state = {
-    origin: {
-      main_text: "Hinjewadi Phase 1",
-      secondary_text: "Rajiv Gandhi Infotech Park, Pune 411057",
-      full_address: "Hinjewadi Phase 1, Rajiv Gandhi Infotech Park, Pune 411057",
-      lat: 18.5913,
-      lng: 73.7389,
-    },
-    destination: {
-      main_text: "Civil Court Metro Station",
-      secondary_text: "Kasba Peth Interchange, Pune Metro 411011",
-      full_address: "Civil Court Metro Station, Kasba Peth Interchange, Pune Metro 411011",
-      lat: 18.5262,
-      lng: 73.8542,
-    },
-    departure_time: "07:30",
-    time_window_minutes: 30,
-    vehicle_type: "4W",
-    weekly_off: ["Sat", "Sun"],
-    alertsEnabled: true,
-  };
+  function defaultState() {
+    return {
+      origin: {
+        main_text: "Hinjewadi Phase 1",
+        secondary_text: "Rajiv Gandhi Infotech Park, Pune 411057",
+        full_address: "Hinjewadi Phase 1, Rajiv Gandhi Infotech Park, Pune 411057",
+        lat: 18.5913,
+        lng: 73.7389,
+      },
+      destination: {
+        main_text: "Civil Court Metro Station",
+        secondary_text: "Kasba Peth Interchange, Pune Metro 411011",
+        full_address: "Civil Court Metro Station, Kasba Peth Interchange, Pune Metro 411011",
+        lat: 18.5262,
+        lng: 73.8542,
+      },
+      departure_time: "07:30",
+      time_window_minutes: 30,
+      vehicle_type: "4W",
+      weekly_off: ["Sat", "Sun"],
+      alertsEnabled: true,
+    };
+  }
 
-  let sinceId = Number(localStorage.getItem(SINCE_ID_KEY) || "0");
+  let currentUser = null;
+  let authMode = "login"; // "login" | "register"
+  let pollTimer = null;
+  let state = defaultState();
+  let sinceId = 0;
+
+  function recentKey() {
+    return currentUser ? `travelbuddy_recent_${currentUser.email}` : "travelbuddy_recent_anon";
+  }
+
+  function profileKey() {
+    return currentUser ? `${PROFILE_KEY_PREFIX}${currentUser.email}` : `${PROFILE_KEY_PREFIX}anon`;
+  }
+
+  function sinceIdKey() {
+    return currentUser ? `${SINCE_ID_KEY_PREFIX}${currentUser.email}` : `${SINCE_ID_KEY_PREFIX}anon`;
+  }
 
   function escapeHtml(str) {
     return String(str || "")
@@ -85,9 +115,61 @@
     return `${hh12}:${mmS} ${suffix}`;
   }
 
+  function showAuthView(errorMessage = "") {
+    currentUser = null;
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+    el.appView.classList.add("hidden");
+    el.verdictCard.classList.add("hidden");
+    el.errorBanner.classList.add("hidden");
+    el.liveToast.classList.add("hidden");
+    el.authView.classList.remove("hidden");
+    if (errorMessage) {
+      el.authError.textContent = errorMessage;
+      el.authError.classList.remove("hidden");
+    } else {
+      el.authError.classList.add("hidden");
+    }
+  }
+
+  async function apiFetch(url, options = {}) {
+    const res = await fetch(url, {
+      ...options,
+      credentials: "same-origin",
+    });
+    if (res.status === 401) {
+      showAuthView("Session expired. Please log in again.");
+      throw new Error("Session expired");
+    }
+    return res;
+  }
+
+  function setAuthMode(mode) {
+    authMode = mode;
+    el.loginTabBtn.classList.toggle("active", mode === "login");
+    el.registerTabBtn.classList.toggle("active", mode === "register");
+    el.authError.classList.add("hidden");
+    if (mode === "register") {
+      el.confirmPasswordWrap.classList.remove("hidden");
+      el.authConfirmPassword.required = true;
+      el.authPassword.autocomplete = "new-password";
+      el.authSubmitBtn.textContent = "Create Account";
+    } else {
+      el.confirmPasswordWrap.classList.add("hidden");
+      el.authConfirmPassword.required = false;
+      el.authConfirmPassword.value = "";
+      el.authPassword.autocomplete = "current-password";
+      el.authSubmitBtn.textContent = "Log In";
+    }
+  }
+
   function loadProfile() {
+    state = defaultState();
+    sinceId = Number(localStorage.getItem(sinceIdKey()) || "0");
     try {
-      const raw = localStorage.getItem(PROFILE_KEY);
+      const raw = localStorage.getItem(profileKey());
       if (raw) {
         const saved = JSON.parse(raw);
         if (saved.origin && saved.origin.main_text) state.origin = saved.origin;
@@ -97,15 +179,13 @@
         if (saved.vehicle_type === "2W" || saved.vehicle_type === "4W") state.vehicle_type = saved.vehicle_type;
         if (Array.isArray(saved.weekly_off)) state.weekly_off = saved.weekly_off;
       }
-      const savedAlerts = localStorage.getItem(ALERTS_KEY);
-      if (savedAlerts === "false") state.alertsEnabled = false;
     } catch (_) {}
   }
 
   function saveProfile() {
     try {
       localStorage.setItem(
-        PROFILE_KEY,
+        profileKey(),
         JSON.stringify({
           origin: state.origin,
           destination: state.destination,
@@ -120,7 +200,7 @@
 
   function getRecentPlaces() {
     try {
-      const raw = localStorage.getItem(RECENT_KEY);
+      const raw = localStorage.getItem(recentKey());
       return raw ? JSON.parse(raw) : [];
     } catch (_) {
       return [];
@@ -134,7 +214,7 @@
         (p) => p.main_text.toLowerCase() !== place.main_text.toLowerCase()
       );
       const next = [place, ...prev].slice(0, 5);
-      localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+      localStorage.setItem(recentKey(), JSON.stringify(next));
     } catch (_) {}
   }
 
@@ -175,11 +255,10 @@
 
   async function loadAlertsSettings() {
     try {
-      const res = await fetch("/api/alerts/settings");
+      const res = await apiFetch("/api/alerts/settings");
       if (!res.ok) return;
       const data = await res.json();
       state.alertsEnabled = Boolean(data.alerts_enabled);
-      localStorage.setItem(ALERTS_KEY, state.alertsEnabled ? "true" : "false");
       renderMasterAlertsUI();
     } catch (_) {}
   }
@@ -187,7 +266,6 @@
   async function toggleMasterAlerts() {
     const nextVal = !state.alertsEnabled;
     state.alertsEnabled = nextVal;
-    localStorage.setItem(ALERTS_KEY, nextVal ? "true" : "false");
     renderMasterAlertsUI();
 
     if (nextVal && "Notification" in window && Notification.permission === "default") {
@@ -197,7 +275,7 @@
     }
 
     try {
-      const res = await fetch("/api/alerts/settings", {
+      const res = await apiFetch("/api/alerts/settings", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ alerts_enabled: nextVal }),
@@ -205,7 +283,6 @@
       if (res.ok) {
         const data = await res.json();
         state.alertsEnabled = Boolean(data.alerts_enabled);
-        localStorage.setItem(ALERTS_KEY, state.alertsEnabled ? "true" : "false");
         renderMasterAlertsUI();
       }
     } catch (_) {}
@@ -260,7 +337,7 @@
           navigator.geolocation.getCurrentPosition(
             async (pos) => {
               try {
-                const res = await fetch(
+                const res = await apiFetch(
                   `/api/places/reverse?lat=${pos.coords.latitude}&lng=${pos.coords.longitude}`
                 );
                 const place = await res.json();
@@ -326,7 +403,7 @@
       if (abortCtrl) abortCtrl.abort();
       abortCtrl = new AbortController();
       try {
-        const res = await fetch(`/api/places/autocomplete?q=${encodeURIComponent(query)}`, {
+        const res = await apiFetch(`/api/places/autocomplete?q=${encodeURIComponent(query)}`, {
           signal: abortCtrl.signal,
         });
         if (!res.ok) return;
@@ -454,7 +531,7 @@
     el.checkCommuteBtn.textContent = "Checking live Pune traffic & notices...";
 
     try {
-      const res = await fetch("/api/briefing", {
+      const res = await apiFetch("/api/briefing", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -479,8 +556,10 @@
       const data = await res.json();
       renderBriefing(data);
     } catch (err) {
-      el.errorText.textContent = `Could not check commute (${err.message}).`;
-      el.errorBanner.classList.remove("hidden");
+      if (err.message !== "Session expired") {
+        el.errorText.textContent = `Could not check commute (${err.message}).`;
+        el.errorBanner.classList.remove("hidden");
+      }
     } finally {
       el.checkCommuteBtn.disabled = false;
       el.checkCommuteBtn.textContent = "Check";
@@ -489,7 +568,7 @@
 
   async function loadReminders() {
     try {
-      const res = await fetch("/api/reminders");
+      const res = await apiFetch("/api/reminders");
       const items = await res.json();
       el.remindersList.innerHTML = "";
       if (!items.length) {
@@ -541,7 +620,7 @@
     el.saveReminderBtn.disabled = true;
     el.saveReminderBtn.textContent = "Saving reminder...";
     try {
-      const res = await fetch("/api/reminders", {
+      const res = await apiFetch("/api/reminders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -565,7 +644,9 @@
       el.ntfyTopicInput.value = "";
       await loadReminders();
     } catch (err) {
-      alert(`Could not save reminder: ${err.message}`);
+      if (err.message !== "Session expired") {
+        alert(`Could not save reminder: ${err.message}`);
+      }
     } finally {
       el.saveReminderBtn.disabled = false;
       el.saveReminderBtn.textContent = "Save Daily Reminder";
@@ -590,15 +671,15 @@
   }
 
   async function pollNotifications() {
-    if (!state.alertsEnabled) return;
+    if (!currentUser || !state.alertsEnabled) return;
     try {
-      const res = await fetch(`/api/notifications/latest?since_id=${sinceId}`);
+      const res = await apiFetch(`/api/notifications/latest?since_id=${sinceId}`);
       if (!res.ok) return;
       const data = await res.json();
       const list = data.notifications || [];
       if (typeof data.latest_id === "number" && data.latest_id > sinceId) {
         sinceId = data.latest_id;
-        localStorage.setItem(SINCE_ID_KEY, String(sinceId));
+        localStorage.setItem(sinceIdKey(), String(sinceId));
       }
       if (list.length > 0) {
         showNotificationBanner(list[list.length - 1]);
@@ -606,7 +687,96 @@
     } catch (_) {}
   }
 
-  // Event bindings
+  async function enterAppSession(user) {
+    currentUser = user;
+    el.userEmailLabel.textContent = user.email;
+    loadProfile();
+    state.alertsEnabled = Boolean(user.alerts_enabled);
+    syncControlsFromState();
+    renderMasterAlertsUI();
+
+    el.authView.classList.add("hidden");
+    el.appView.classList.remove("hidden");
+
+    await Promise.all([loadAlertsSettings(), loadReminders(), pollNotifications()]);
+    if (pollTimer) clearInterval(pollTimer);
+    pollTimer = setInterval(pollNotifications, 8000);
+  }
+
+  async function handleAuthSubmit(evt) {
+    evt.preventDefault();
+    el.authError.classList.add("hidden");
+    const email = el.authEmail.value.trim();
+    const password = el.authPassword.value;
+
+    if (authMode === "register" && password !== el.authConfirmPassword.value) {
+      el.authError.textContent = "Passwords do not match.";
+      el.authError.classList.remove("hidden");
+      return;
+    }
+
+    el.authSubmitBtn.disabled = true;
+    el.authSubmitBtn.textContent = authMode === "register" ? "Creating account..." : "Logging in...";
+    const endpoint = authMode === "register" ? "/api/auth/register" : "/api/auth/login";
+
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail || `HTTP ${res.status}`);
+      }
+      el.authPassword.value = "";
+      el.authConfirmPassword.value = "";
+      await enterAppSession(data.user);
+    } catch (err) {
+      el.authError.textContent = err.message;
+      el.authError.classList.remove("hidden");
+    } finally {
+      el.authSubmitBtn.disabled = false;
+      el.authSubmitBtn.textContent = authMode === "register" ? "Create Account" : "Log In";
+    }
+  }
+
+  async function handleLogout() {
+    try {
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        credentials: "same-origin",
+      });
+    } catch (_) {}
+    state = defaultState();
+    showAuthView();
+  }
+
+  async function bootstrapSession() {
+    try {
+      const res = await fetch("/api/auth/me", { credentials: "same-origin" });
+      if (res.ok) {
+        const user = await res.json();
+        await enterAppSession(user);
+      } else {
+        showAuthView();
+      }
+    } catch (_) {
+      showAuthView();
+    }
+  }
+
+  // Auth event bindings
+  el.authTabs.addEventListener("click", (evt) => {
+    const btn = evt.target.closest("button[data-auth-tab]");
+    if (!btn) return;
+    setAuthMode(btn.dataset.authTab);
+  });
+  el.authForm.addEventListener("submit", handleAuthSubmit);
+  el.logoutBtn.addEventListener("click", handleLogout);
+
+  // App event bindings
   el.masterAlertsToggle.addEventListener("click", toggleMasterAlerts);
 
   el.swapBtn.addEventListener("click", () => {
@@ -659,7 +829,7 @@
     if (toggleBtn) {
       const rid = toggleBtn.dataset.toggleId;
       const nextEnabled = toggleBtn.dataset.enabled !== "1";
-      await fetch(`/api/reminders/${rid}`, {
+      await apiFetch(`/api/reminders/${rid}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ enabled: nextEnabled }),
@@ -674,7 +844,7 @@
       triggerBtn.disabled = true;
       triggerBtn.textContent = "Triggering...";
       try {
-        const res = await fetch(`/api/reminders/${rid}/trigger-now`, { method: "POST" });
+        const res = await apiFetch(`/api/reminders/${rid}/trigger-now`, { method: "POST" });
         const result = await res.json();
         if (!res.ok) throw new Error(result.detail || `HTTP ${res.status}`);
         if (result.reminder && result.reminder.last_briefing) {
@@ -683,7 +853,9 @@
         await pollNotifications();
         await loadReminders();
       } catch (err) {
-        alert(`Test trigger failed: ${err.message}`);
+        if (err.message !== "Session expired") {
+          alert(`Test trigger failed: ${err.message}`);
+        }
       } finally {
         triggerBtn.disabled = false;
         triggerBtn.textContent = "Test Alert Now";
@@ -694,7 +866,7 @@
     const delBtn = evt.target.closest("button[data-delete-id]");
     if (delBtn) {
       const rid = delBtn.dataset.deleteId;
-      await fetch(`/api/reminders/${rid}`, { method: "DELETE" });
+      await apiFetch(`/api/reminders/${rid}`, { method: "DELETE" });
       await loadReminders();
     }
   });
@@ -704,13 +876,7 @@
   });
 
   // Boot
-  loadProfile();
-  syncControlsFromState();
   setupAutocomplete("origin", el.originInput, el.originClearBtn, el.originSubtitle, el.originDropdown);
   setupAutocomplete("destination", el.destInput, el.destClearBtn, el.destSubtitle, el.destDropdown);
-  loadAlertsSettings().then(() => {
-    loadReminders();
-    pollNotifications();
-    setInterval(pollNotifications, 8000);
-  });
+  bootstrapSession();
 })();

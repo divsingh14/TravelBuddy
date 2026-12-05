@@ -199,176 +199,226 @@
       box-shadow: 0 12px 28px rgba(15, 23, 42, 0.25);
       z-index: 50;
     }
+    .hidden { display: none !important; }
   </style>
 </head>
 <body>
   <div class="tb-container">
-    <!-- Header with Master Alerts Toggle -->
-    <header class="flex items-center justify-between gap-3 mb-5">
-      <div>
-        <h1 class="text-2xl font-extrabold tracking-tight text-slate-900">TravelBuddy</h1>
-        <p class="text-xs text-slate-500 mt-0.5">Pune Daily Commute Companion</p>
+    <!-- Auth View (Shown When Logged Out) -->
+    <section id="authView" class="hidden">
+      <div class="text-center mb-6 pt-4">
+        <h1 class="text-3xl font-extrabold tracking-tight text-slate-900">TravelBuddy</h1>
+        <p class="text-xs text-slate-500 mt-1">Pune Daily Commute Companion</p>
       </div>
-      <div class="flex items-center gap-2">
-        <span id="alertsStatusBadge" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800">
-          Alerts Enabled
-        </span>
-        <button id="masterAlertsToggle" type="button" role="switch" aria-checked="true" aria-label="Master alerts toggle"
-          class="tb-switch on">
-          <span class="tb-switch-knob"></span>
-        </button>
-      </div>
-    </header>
 
-    <!-- Card 1: Your Commute -->
-    <section class="tb-card">
-      <h2 class="text-sm font-bold text-slate-900 mb-3">Your Commute</h2>
+      <div class="tb-card">
+        <div id="authTabs" class="tb-seg-wrap mb-4">
+          <button id="loginTabBtn" type="button" class="tb-seg-btn active" data-auth-tab="login">Log In</button>
+          <button id="registerTabBtn" type="button" class="tb-seg-btn" data-auth-tab="register">Create Account</button>
+        </div>
 
-      <!-- Source & Destination Autocomplete Row -->
-      <div class="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-2.5 items-start mb-4">
-        <div class="relative min-w-0">
-          <label for="originInput" class="block text-xs font-semibold text-slate-500 mb-1">Source</label>
-          <div class="relative min-w-0">
-            <input id="originInput" type="text" autocomplete="off" placeholder="Search Pune area, society, office..."
-              class="tb-input tb-input-with-clear" />
-            <button id="originClearBtn" type="button" aria-label="Clear source"
-              class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-base font-bold">&times;</button>
+        <form id="authForm" class="space-y-3.5">
+          <div>
+            <label for="authEmail" class="block text-xs font-semibold text-slate-600 mb-1">Email</label>
+            <input id="authEmail" type="email" required autocomplete="email" placeholder="you@example.com" class="tb-input" />
           </div>
-          <div id="originSubtitle" class="tb-subtitle text-[11px] text-slate-500 mt-1 break-words"></div>
-          <div id="originDropdown" class="hidden tb-dropdown"></div>
+
+          <div>
+            <label for="authPassword" class="block text-xs font-semibold text-slate-600 mb-1">Password</label>
+            <input id="authPassword" type="password" required minlength="8" autocomplete="current-password" placeholder="Minimum 8 characters" class="tb-input" />
+          </div>
+
+          <div id="confirmPasswordWrap" class="hidden">
+            <label for="authConfirmPassword" class="block text-xs font-semibold text-slate-600 mb-1">Confirm Password</label>
+            <input id="authConfirmPassword" type="password" minlength="8" autocomplete="new-password" placeholder="Re-enter password" class="tb-input" />
+          </div>
+
+          <div id="authError" class="hidden rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-700"></div>
+
+          <button id="authSubmitBtn" type="submit" class="tb-primary-btn">
+            Log In
+          </button>
+        </form>
+      </div>
+    </section>
+
+    <!-- Authenticated Workspace (Shown When Logged In) -->
+    <div id="appView" class="hidden">
+      <!-- Top Bar with User Email, Log Out & Master Alerts Toggle -->
+      <header class="mb-5">
+        <div class="flex items-center justify-between gap-3">
+          <div>
+            <h1 class="text-2xl font-extrabold tracking-tight text-slate-900">TravelBuddy</h1>
+            <p class="text-xs text-slate-500 mt-0.5">Pune Daily Commute Companion</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <span id="alertsStatusBadge" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800">
+              Alerts Enabled
+            </span>
+            <button id="masterAlertsToggle" type="button" role="switch" aria-checked="true" aria-label="Master alerts toggle"
+              class="tb-switch on">
+              <span class="tb-switch-knob"></span>
+            </button>
+          </div>
+        </div>
+        <div class="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs">
+          <span class="text-slate-600 truncate">Signed in as <strong id="userEmailLabel" class="text-slate-900"></strong></span>
+          <button id="logoutBtn" type="button" class="font-semibold text-slate-700 hover:text-red-700 shrink-0 cursor-pointer">
+            Log Out
+          </button>
+        </div>
+      </header>
+
+      <!-- Card 1: Your Commute -->
+      <section class="tb-card">
+        <h2 class="text-sm font-bold text-slate-900 mb-3">Your Commute</h2>
+
+        <!-- Source & Destination Autocomplete Row -->
+        <div class="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-2.5 items-start mb-4">
+          <div class="relative min-w-0">
+            <label for="originInput" class="block text-xs font-semibold text-slate-500 mb-1">Source</label>
+            <div class="relative min-w-0">
+              <input id="originInput" type="text" autocomplete="off" placeholder="Search Pune area, society, office..."
+                class="tb-input tb-input-with-clear" />
+              <button id="originClearBtn" type="button" aria-label="Clear source"
+                class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-base font-bold">&times;</button>
+            </div>
+            <div id="originSubtitle" class="tb-subtitle text-[11px] text-slate-500 mt-1 break-words"></div>
+            <div id="originDropdown" class="hidden tb-dropdown"></div>
+          </div>
+
+          <button id="swapBtn" type="button" title="Swap Source and Destination"
+            class="sm:mt-6 h-[41px] w-[41px] flex items-center justify-center rounded-xl border border-slate-300 bg-slate-50 text-base font-bold text-slate-700 hover:bg-slate-100 cursor-pointer self-center sm:self-start">
+            &#8644;
+          </button>
+
+          <div class="relative min-w-0">
+            <label for="destInput" class="block text-xs font-semibold text-slate-500 mb-1">Destination</label>
+            <div class="relative min-w-0">
+              <input id="destInput" type="text" autocomplete="off" placeholder="Search Pune destination..."
+                class="tb-input tb-input-with-clear" />
+              <button id="destClearBtn" type="button" aria-label="Clear destination"
+                class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-base font-bold">&times;</button>
+            </div>
+            <div id="destSubtitle" class="tb-subtitle text-[11px] text-slate-500 mt-1 break-words"></div>
+            <div id="destDropdown" class="hidden tb-dropdown"></div>
+          </div>
         </div>
 
-        <button id="swapBtn" type="button" title="Swap Source and Destination"
-          class="sm:mt-6 h-[41px] w-[41px] flex items-center justify-center rounded-xl border border-slate-300 bg-slate-50 text-base font-bold text-slate-700 hover:bg-slate-100 cursor-pointer self-center sm:self-start">
-          &#8644;
+        <!-- Departure Time + Time Window Row -->
+        <div class="grid grid-cols-2 gap-3 mb-4">
+          <div>
+            <label for="departureTime" class="block text-xs font-semibold text-slate-500 mb-1">Departure Time</label>
+            <input type="time" id="departureTime" value="07:30" class="tb-input" />
+          </div>
+          <div>
+            <label for="timeWindowSelect" class="block text-xs font-semibold text-slate-500 mb-1">Time Window</label>
+            <select id="timeWindowSelect" class="tb-select">
+              <option value="15">15 mins</option>
+              <option value="30" selected>30 mins</option>
+              <option value="45">45 mins</option>
+              <option value="60">60 mins</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Vehicle Segmented Control (Two-Wheeler / Four-Wheeler) -->
+        <div class="mb-4">
+          <span class="block text-xs font-semibold text-slate-500 mb-1.5">Vehicle Mode</span>
+          <div id="vehiclePills" class="tb-seg-wrap">
+            <button type="button" class="tb-seg-btn" data-vehicle="2W">Two-Wheeler</button>
+            <button type="button" class="tb-seg-btn active" data-vehicle="4W">Four-Wheeler</button>
+          </div>
+        </div>
+
+        <!-- Weekly Off -->
+        <div class="mb-5">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-xs font-semibold text-slate-500">Weekly Off</span>
+            <span class="text-[11px] text-slate-400">Reminders pause on off-days</span>
+          </div>
+          <div id="weeklyOffPills" class="flex flex-wrap gap-1.5">
+            <button type="button" class="tb-day-chip" data-day="Mon">Mon</button>
+            <button type="button" class="tb-day-chip" data-day="Tue">Tue</button>
+            <button type="button" class="tb-day-chip" data-day="Wed">Wed</button>
+            <button type="button" class="tb-day-chip" data-day="Thu">Thu</button>
+            <button type="button" class="tb-day-chip" data-day="Fri">Fri</button>
+            <button type="button" class="tb-day-chip off" data-day="Sat">Sat</button>
+            <button type="button" class="tb-day-chip off" data-day="Sun">Sun</button>
+          </div>
+        </div>
+
+        <!-- Primary Check Action -->
+        <button id="checkCommuteBtn" type="button" class="tb-primary-btn">
+          Check
         </button>
 
-        <div class="relative min-w-0">
-          <label for="destInput" class="block text-xs font-semibold text-slate-500 mb-1">Destination</label>
-          <div class="relative min-w-0">
-            <input id="destInput" type="text" autocomplete="off" placeholder="Search Pune destination..."
-              class="tb-input tb-input-with-clear" />
-            <button id="destClearBtn" type="button" aria-label="Clear destination"
-              class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-base font-bold">&times;</button>
+        <div id="errorBanner" class="hidden mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700 flex items-center justify-between gap-2">
+          <span id="errorText">Unable to check commute right now.</span>
+          <button id="retryBtn" type="button" class="font-bold underline">Retry</button>
+        </div>
+      </section>
+
+      <!-- Card 2: Briefing Output Card -->
+      <section id="verdictCard" class="hidden tb-card">
+        <div id="verdictBanner" class="rounded-2xl p-4 mb-3.5">
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <h2 id="verdictTitle" class="text-lg font-extrabold"></h2>
+            <span id="timePill" class="text-xs font-bold px-2.5 py-1 rounded-full bg-white/80"></span>
           </div>
-          <div id="destSubtitle" class="tb-subtitle text-[11px] text-slate-500 mt-1 break-words"></div>
-          <div id="destDropdown" class="hidden tb-dropdown"></div>
+          <p id="arrivalSentence" class="text-sm font-semibold"></p>
         </div>
-      </div>
 
-      <!-- Departure Time + Time Window Row -->
-      <div class="grid grid-cols-2 gap-3 mb-4">
-        <div>
-          <label for="departureTime" class="block text-xs font-semibold text-slate-500 mb-1">Departure Time</label>
-          <input type="time" id="departureTime" value="07:30" class="tb-input" />
+        <div class="rounded-xl bg-slate-50 border border-slate-200 p-3 mb-3">
+          <div id="alternateSuggestion" class="text-sm font-semibold text-slate-800"></div>
         </div>
-        <div>
-          <label for="timeWindowSelect" class="block text-xs font-semibold text-slate-500 mb-1">Time Window</label>
-          <select id="timeWindowSelect" class="tb-select">
-            <option value="15">15 mins</option>
-            <option value="30" selected>30 mins</option>
-            <option value="45">45 mins</option>
-            <option value="60">60 mins</option>
-          </select>
+
+        <p id="plainReason" class="text-sm text-slate-600 mb-4"></p>
+
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <a id="mapsRouteLink" href="#" target="_blank" rel="noopener"
+            class="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700">
+            Open in <span translate="no" class="tb-gmaps">Google Maps</span>
+          </a>
+
+          <details id="sourcesDetails" class="text-xs text-slate-500">
+            <summary class="cursor-pointer font-semibold hover:text-slate-800">Sources</summary>
+            <ul id="sourcesList" class="mt-2 space-y-1 max-w-[320px]"></ul>
+          </details>
         </div>
-      </div>
+      </section>
 
-      <!-- Vehicle Segmented Control (Two-Wheeler / Four-Wheeler) -->
-      <div class="mb-4">
-        <span class="block text-xs font-semibold text-slate-500 mb-1.5">Vehicle Mode</span>
-        <div id="vehiclePills" class="tb-seg-wrap">
-          <button type="button" class="tb-seg-btn" data-vehicle="2W">Two-Wheeler</button>
-          <button type="button" class="tb-seg-btn active" data-vehicle="4W">Four-Wheeler</button>
+      <!-- Card 3: Scheduled Reminders -->
+      <section class="tb-card">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-sm font-bold text-slate-900">Scheduled Reminders</h2>
+          <span class="text-[11px] text-slate-500">Daily IST push via ntfy.sh</span>
         </div>
-      </div>
 
-      <!-- Weekly Off -->
-      <div class="mb-5">
-        <div class="flex items-center justify-between mb-1.5">
-          <span class="text-xs font-semibold text-slate-500">Weekly Off</span>
-          <span class="text-[11px] text-slate-400">Reminders pause on off-days</span>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-3">
+          <div>
+            <label for="remindBeforeSelect" class="block text-xs font-semibold text-slate-500 mb-1">Remind me before departure</label>
+            <select id="remindBeforeSelect" class="tb-select">
+              <option value="15">15 mins before</option>
+              <option value="30" selected>30 mins before</option>
+              <option value="45">45 mins before</option>
+              <option value="60">60 mins before</option>
+              <option value="120">2 hours before</option>
+            </select>
+          </div>
+          <div>
+            <label for="ntfyTopicInput" class="block text-xs font-semibold text-slate-500 mb-1">Phone Push Topic (optional)</label>
+            <input id="ntfyTopicInput" type="text" placeholder="Auto-generated if blank" class="tb-input" />
+          </div>
         </div>
-        <div id="weeklyOffPills" class="flex flex-wrap gap-1.5">
-          <button type="button" class="tb-day-chip" data-day="Mon">Mon</button>
-          <button type="button" class="tb-day-chip" data-day="Tue">Tue</button>
-          <button type="button" class="tb-day-chip" data-day="Wed">Wed</button>
-          <button type="button" class="tb-day-chip" data-day="Thu">Thu</button>
-          <button type="button" class="tb-day-chip" data-day="Fri">Fri</button>
-          <button type="button" class="tb-day-chip off" data-day="Sat">Sat</button>
-          <button type="button" class="tb-day-chip off" data-day="Sun">Sun</button>
-        </div>
-      </div>
 
-      <!-- Primary Check Action -->
-      <button id="checkCommuteBtn" type="button" class="tb-primary-btn">
-        Check
-      </button>
+        <button id="saveReminderBtn" type="button" class="tb-secondary-btn w-full mb-4">
+          Save Daily Reminder
+        </button>
 
-      <div id="errorBanner" class="hidden mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700 flex items-center justify-between gap-2">
-        <span id="errorText">Unable to check commute right now.</span>
-        <button id="retryBtn" type="button" class="font-bold underline">Retry</button>
-      </div>
-    </section>
-
-    <!-- Card 2: Briefing Output Card -->
-    <section id="verdictCard" class="hidden tb-card">
-      <div id="verdictBanner" class="rounded-2xl p-4 mb-3.5">
-        <div class="flex items-center justify-between gap-2 mb-1">
-          <h2 id="verdictTitle" class="text-lg font-extrabold"></h2>
-          <span id="timePill" class="text-xs font-bold px-2.5 py-1 rounded-full bg-white/80"></span>
-        </div>
-        <p id="arrivalSentence" class="text-sm font-semibold"></p>
-      </div>
-
-      <div class="rounded-xl bg-slate-50 border border-slate-200 p-3 mb-3">
-        <div id="alternateSuggestion" class="text-sm font-semibold text-slate-800"></div>
-      </div>
-
-      <p id="plainReason" class="text-sm text-slate-600 mb-4"></p>
-
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <a id="mapsRouteLink" href="#" target="_blank" rel="noopener"
-          class="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700">
-          Open in <span translate="no" class="tb-gmaps">Google Maps</span>
-        </a>
-
-        <details id="sourcesDetails" class="text-xs text-slate-500">
-          <summary class="cursor-pointer font-semibold hover:text-slate-800">Sources</summary>
-          <ul id="sourcesList" class="mt-2 space-y-1 max-w-[320px]"></ul>
-        </details>
-      </div>
-    </section>
-
-    <!-- Card 3: Scheduled Reminders -->
-    <section class="tb-card">
-      <div class="flex items-center justify-between mb-3">
-        <h2 class="text-sm font-bold text-slate-900">Scheduled Reminders</h2>
-        <span class="text-[11px] text-slate-500">Daily IST push via ntfy.sh</span>
-      </div>
-
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-3">
-        <div>
-          <label for="remindBeforeSelect" class="block text-xs font-semibold text-slate-500 mb-1">Remind me before departure</label>
-          <select id="remindBeforeSelect" class="tb-select">
-            <option value="15">15 mins before</option>
-            <option value="30" selected>30 mins before</option>
-            <option value="45">45 mins before</option>
-            <option value="60">60 mins before</option>
-            <option value="120">2 hours before</option>
-          </select>
-        </div>
-        <div>
-          <label for="ntfyTopicInput" class="block text-xs font-semibold text-slate-500 mb-1">Phone Push Topic (optional)</label>
-          <input id="ntfyTopicInput" type="text" placeholder="Auto-generated if blank" class="tb-input" />
-        </div>
-      </div>
-
-      <button id="saveReminderBtn" type="button" class="tb-secondary-btn w-full mb-4">
-        Save Daily Reminder
-      </button>
-
-      <div id="remindersList" class="space-y-2.5 text-xs text-slate-600"></div>
-    </section>
+        <div id="remindersList" class="space-y-2.5 text-xs text-slate-600"></div>
+      </section>
+    </div>
   </div>
 
   <!-- Live In-App Notification Toast -->

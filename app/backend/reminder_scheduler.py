@@ -1,4 +1,4 @@
-"""SQLite-backed daily commute reminder scheduler, migrations, and global/per-reminder toggles."""
+"""SQLite-backed per-user commute reminder scheduler, migrations, and push delivery."""
 
 from __future__ import annotations
 
@@ -13,6 +13,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
+
+from fastapi import HTTPException, status
 
 from .gemini_pipeline import (
     auto_discover_traffic_and_notices,
@@ -31,6 +33,8 @@ def _resolve_db_path() -> Path:
     if env_path:
         return Path(env_path)
     here = Path(__file__).resolve()
+    if len(here.parents) >= 4 and (here.parents[3] / ".local_runner").is_dir():
+        return here.parents[3] / ".local_runner" / "reminders.db"
     if len(here.parents) >= 3 and here.parents[2].name == "travelbuddy_local":
         return here.parents[2] / "reminders.db"
     return Path("/tmp/travelbuddy_reminders.db")
@@ -50,8 +54,20 @@ def init_db() -> None:
     with _get_conn() as conn:
         conn.execute(
             """
+            CREATE TABLE IF NOT EXISTS users (
+                id TEXT PRIMARY KEY,
+                email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                password_hash TEXT NOT NULL,
+                alerts_enabled INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
             CREATE TABLE IF NOT EXISTS reminders (
                 id TEXT PRIMARY KEY,
+                user_id TEXT,
                 origin TEXT NOT NULL,
                 destination TEXT NOT NULL,
                 origin_address TEXT,
@@ -79,6 +95,7 @@ def init_db() -> None:
             """
             CREATE TABLE IF NOT EXISTS notifications_inbox (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id TEXT,
                 reminder_id TEXT NOT NULL,
                 created_at TEXT NOT NULL,
                 title TEXT NOT NULL,
@@ -89,20 +106,12 @@ def init_db() -> None:
             )
             """
         )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS app_settings (
-                key TEXT PRIMARY KEY,
-                value TEXT NOT NULL
-            )
-            """
-        )
-        conn.execute(
-            "INSERT OR IGNORE INTO app_settings (key, value) VALUES ('alerts_enabled', 'true')"
-        )
 
-        # Safe SQLite column migrations for existing DBs
-        migrations = [
+        # Safe in-place SQLite column migrations for existing DBs
+        rem_cols = {row["name"] for row in conn.execute("PRAGMA table_info(reminders)").fetchall()}
+        if "user_id" not in rem_cols:
+            conn.execute("ALTER TABLE reminders ADD COLUMN user_id TEXT")
+        for col_stmt in (
             "ALTER TABLE reminders ADD COLUMN time_window_minutes INTEGER NOT NULL DEFAULT 30",
             "ALTER TABLE reminders ADD COLUMN origin_address TEXT",
             "ALTER TABLE reminders ADD COLUMN origin_lat REAL",
@@ -110,36 +119,41 @@ def init_db() -> None:
             "ALTER TABLE reminders ADD COLUMN dest_address TEXT",
             "ALTER TABLE reminders ADD COLUMN dest_lat REAL",
             "ALTER TABLE reminders ADD COLUMN dest_lng REAL",
-        ]
-        for stmt in migrations:
+        ):
             try:
-                conn.execute(stmt)
+                conn.execute(col_stmt)
             except sqlite3.OperationalError:
                 pass
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_reminders_user_id ON reminders(user_id)")
+
+        notif_cols = {
+            row["name"] for row in conn.execute("PRAGMA table_info(notifications_inbox)").fetchall()
+        }
+        if "user_id" not in notif_cols:
+            conn.execute("ALTER TABLE notifications_inbox ADD COLUMN user_id TEXT")
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_notifications_user_id ON notifications_inbox(user_id)"
+        )
 
         conn.execute("UPDATE reminders SET vehicle_type = '4W' WHERE vehicle_type != '2W'")
         conn.commit()
 
 
-def get_global_alerts_enabled() -> bool:
+def get_user_alerts_enabled(user_id: str) -> bool:
     init_db()
     with _get_conn() as conn:
-        row = conn.execute("SELECT value FROM app_settings WHERE key = 'alerts_enabled'").fetchone()
+        row = conn.execute("SELECT alerts_enabled FROM users WHERE id = ?", (user_id,)).fetchone()
     if row is None:
-        return True
-    return str(row["value"]).strip().lower() == "true"
+        return False
+    return bool(row["alerts_enabled"])
 
 
-def set_global_alerts_enabled(enabled: bool) -> bool:
+def set_user_alerts_enabled(user_id: str, enabled: bool) -> bool:
     init_db()
-    val = "true" if enabled else "false"
     with _get_conn() as conn:
         conn.execute(
-            """
-            INSERT INTO app_settings (key, value) VALUES ('alerts_enabled', ?)
-            ON CONFLICT(key) DO UPDATE SET value = excluded.value
-            """,
-            (val,),
+            "UPDATE users SET alerts_enabled = ? WHERE id = ?",
+            (1 if enabled else 0, user_id),
         )
         conn.commit()
     return bool(enabled)
@@ -188,14 +202,17 @@ def _row_to_item(row: sqlite3.Row) -> ReminderItem:
     )
 
 
-def list_reminders() -> list[ReminderItem]:
+def list_reminders(user_id: str) -> list[ReminderItem]:
     init_db()
     with _get_conn() as conn:
-        rows = conn.execute("SELECT * FROM reminders ORDER BY trigger_time ASC").fetchall()
+        rows = conn.execute(
+            "SELECT * FROM reminders WHERE user_id = ? ORDER BY trigger_time ASC",
+            (user_id,),
+        ).fetchall()
     return [_row_to_item(r) for r in rows]
 
 
-def create_reminder(req: ReminderCreateRequest) -> ReminderItem:
+def create_reminder(user_id: str, req: ReminderCreateRequest) -> ReminderItem:
     init_db()
     topic = (req.ntfy_topic or "").strip()
     if not topic:
@@ -210,14 +227,15 @@ def create_reminder(req: ReminderCreateRequest) -> ReminderItem:
         conn.execute(
             """
             INSERT INTO reminders (
-                id, origin, destination, origin_address, origin_lat, origin_lng,
+                id, user_id, origin, destination, origin_address, origin_lat, origin_lng,
                 dest_address, dest_lat, dest_lng, departure_time, time_window_minutes,
                 trigger_time, remind_before_minutes, vehicle_type, weekly_off_json,
                 ntfy_topic, ntfy_url, enabled
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
             """,
             (
                 rid,
+                user_id,
                 req.origin.strip(),
                 req.destination.strip(),
                 req.origin_address,
@@ -241,24 +259,42 @@ def create_reminder(req: ReminderCreateRequest) -> ReminderItem:
     return _row_to_item(row)
 
 
-def set_reminder_enabled(reminder_id: str, enabled: bool) -> ReminderItem | None:
+def get_reminder_for_user(reminder_id: str, user_id: str) -> sqlite3.Row:
     init_db()
     with _get_conn() as conn:
-        cur = conn.execute(
-            "UPDATE reminders SET enabled = ? WHERE id = ?",
-            (1 if enabled else 0, reminder_id),
+        row = conn.execute("SELECT * FROM reminders WHERE id = ?", (reminder_id,)).fetchone()
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Reminder not found.",
+        )
+    if row["user_id"] != user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not authorized to access this reminder.",
+        )
+    return row
+
+
+def set_reminder_enabled(reminder_id: str, user_id: str, enabled: bool) -> ReminderItem:
+    get_reminder_for_user(reminder_id, user_id)
+    with _get_conn() as conn:
+        conn.execute(
+            "UPDATE reminders SET enabled = ? WHERE id = ? AND user_id = ?",
+            (1 if enabled else 0, reminder_id, user_id),
         )
         conn.commit()
-        if cur.rowcount == 0:
-            return None
         row = conn.execute("SELECT * FROM reminders WHERE id = ?", (reminder_id,)).fetchone()
-    return _row_to_item(row) if row else None
+    return _row_to_item(row)
 
 
-def delete_reminder(reminder_id: str) -> bool:
-    init_db()
+def delete_reminder(reminder_id: str, user_id: str) -> bool:
+    get_reminder_for_user(reminder_id, user_id)
     with _get_conn() as conn:
-        cur = conn.execute("DELETE FROM reminders WHERE id = ?", (reminder_id,))
+        cur = conn.execute(
+            "DELETE FROM reminders WHERE id = ? AND user_id = ?",
+            (reminder_id, user_id),
+        )
         conn.commit()
         return cur.rowcount > 0
 
@@ -330,14 +366,22 @@ def _send_ntfy_push(
         return False
 
 
-async def execute_and_deliver_reminder(reminder_id: str, force_test: bool = False) -> dict[str, Any]:
-    """Generate live briefing for a reminder, save to inbox, and push via ntfy.sh."""
+async def execute_and_deliver_reminder(
+    reminder_id: str,
+    user_id: str | None = None,
+    force_test: bool = False,
+) -> dict[str, Any]:
+    """Generate live briefing for a reminder, save to user inbox, and push via ntfy.sh."""
     init_db()
-    with _get_conn() as conn:
-        row = conn.execute("SELECT * FROM reminders WHERE id = ?", (reminder_id,)).fetchone()
-    if row is None:
-        raise KeyError(f"Reminder '{reminder_id}' not found")
+    if user_id is not None:
+        row = get_reminder_for_user(reminder_id, user_id)
+    else:
+        with _get_conn() as conn:
+            row = conn.execute("SELECT * FROM reminders WHERE id = ?", (reminder_id,)).fetchone()
+        if row is None:
+            raise KeyError(f"Reminder '{reminder_id}' not found")
 
+    owner_user_id = row["user_id"]
     item = _row_to_item(row)
     briefing = await generate_full_briefing(
         origin=item.origin,
@@ -368,10 +412,11 @@ async def execute_and_deliver_reminder(reminder_id: str, force_test: bool = Fals
         conn.execute(
             """
             INSERT INTO notifications_inbox (
-                reminder_id, created_at, title, body, verdict_code, maps_url, briefing_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                user_id, reminder_id, created_at, title, body, verdict_code, maps_url, briefing_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
+                owner_user_id,
                 item.id,
                 created_at,
                 title,
@@ -418,28 +463,28 @@ async def execute_and_deliver_reminder(reminder_id: str, force_test: bool = Fals
     }
 
 
-def get_latest_notifications(since_id: int = 0) -> dict[str, Any]:
+def get_latest_notifications(user_id: str, since_id: int = 0) -> dict[str, Any]:
     init_db()
-    if not get_global_alerts_enabled():
-        with _get_conn() as conn:
-            max_row = conn.execute("SELECT COALESCE(MAX(id), 0) AS max_id FROM notifications_inbox").fetchone()
-        return {
-            "notifications": [],
-            "latest_id": int(max_row["max_id"]) if max_row else since_id,
-        }
-
     with _get_conn() as conn:
+        max_row = conn.execute(
+            "SELECT COALESCE(MAX(id), 0) AS max_id FROM notifications_inbox WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+        latest_id = int(max_row["max_id"]) if max_row else since_id
+
+        if not get_user_alerts_enabled(user_id):
+            return {"notifications": [], "latest_id": latest_id}
+
         rows = conn.execute(
             """
             SELECT id, reminder_id, created_at, title, body, verdict_code, maps_url
             FROM notifications_inbox
-            WHERE id > ?
+            WHERE user_id = ? AND id > ?
             ORDER BY id ASC
             LIMIT 20
             """,
-            (since_id,),
+            (user_id, since_id),
         ).fetchall()
-        max_row = conn.execute("SELECT COALESCE(MAX(id), 0) AS max_id FROM notifications_inbox").fetchone()
 
     notifications = [
         {
@@ -455,41 +500,43 @@ def get_latest_notifications(since_id: int = 0) -> dict[str, Any]:
     ]
     return {
         "notifications": notifications,
-        "latest_id": int(max_row["max_id"]) if max_row else since_id,
+        "latest_id": latest_id,
     }
 
 
 async def scheduler_loop() -> None:
-    """Background loop checking global toggle, IST minute, and weekly-off schedule every 20s."""
+    """Background loop checking per-user alerts toggle, IST minute, and weekly-off every 20s."""
     init_db()
     while True:
         try:
-            if get_global_alerts_enabled():
-                now_ist = datetime.now(IST_TZ)
-                weekday_short = WEEKDAY_NAMES[now_ist.weekday()]
-                current_hhmm = now_ist.strftime("%H:%M")
-                today_ymd = now_ist.strftime("%Y-%m-%d")
+            now_ist = datetime.now(IST_TZ)
+            weekday_short = WEEKDAY_NAMES[now_ist.weekday()]
+            current_hhmm = now_ist.strftime("%H:%M")
+            today_ymd = now_ist.strftime("%Y-%m-%d")
 
-                with _get_conn() as conn:
-                    due_rows = conn.execute(
-                        """
-                        SELECT id, weekly_off_json, last_triggered_date
-                        FROM reminders
-                        WHERE enabled = 1 AND trigger_time = ?
-                        """,
-                        (current_hhmm,),
-                    ).fetchall()
+            with _get_conn() as conn:
+                due_rows = conn.execute(
+                    """
+                    SELECT reminders.id, reminders.weekly_off_json, reminders.last_triggered_date
+                    FROM reminders
+                    JOIN users ON reminders.user_id = users.id
+                    WHERE users.alerts_enabled = 1
+                      AND reminders.enabled = 1
+                      AND reminders.trigger_time = ?
+                    """,
+                    (current_hhmm,),
+                ).fetchall()
 
-                for row in due_rows:
-                    weekly_off = json.loads(row["weekly_off_json"] or "[]")
-                    if weekday_short in weekly_off:
-                        continue
-                    if row["last_triggered_date"] == today_ymd:
-                        continue
-                    try:
-                        await execute_and_deliver_reminder(row["id"], force_test=False)
-                    except Exception:
-                        pass
+            for row in due_rows:
+                weekly_off = json.loads(row["weekly_off_json"] or "[]")
+                if weekday_short in weekly_off:
+                    continue
+                if row["last_triggered_date"] == today_ymd:
+                    continue
+                try:
+                    await execute_and_deliver_reminder(row["id"], user_id=None, force_test=False)
+                except Exception:
+                    pass
         except asyncio.CancelledError:
             raise
         except Exception:
