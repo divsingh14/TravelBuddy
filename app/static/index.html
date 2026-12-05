@@ -39,12 +39,18 @@
     .tb-select, .tb-input {
       box-sizing: border-box;
       width: 100%;
+      min-width: 0;
+      max-width: 100%;
       border: 1px solid #cbd5e1;
       border-radius: 12px;
       padding: 10px 12px;
       font-size: 14px;
       background: #ffffff;
       color: var(--ink);
+    }
+    .tb-subtitle {
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
     .tb-input-with-clear {
       padding-right: 30px;
@@ -219,16 +225,16 @@
       <h2 class="text-sm font-bold text-slate-900 mb-3">Your Commute</h2>
 
       <!-- Source & Destination Autocomplete Row -->
-      <div class="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] gap-2.5 items-start mb-4">
+      <div class="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-2.5 items-start mb-4">
         <div class="relative min-w-0">
           <label for="originInput" class="block text-xs font-semibold text-slate-500 mb-1">Source</label>
-          <div class="relative">
+          <div class="relative min-w-0">
             <input id="originInput" type="text" autocomplete="off" placeholder="Search Pune area, society, office..."
               class="tb-input tb-input-with-clear" />
             <button id="originClearBtn" type="button" aria-label="Clear source"
               class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-base font-bold">&times;</button>
           </div>
-          <div id="originSubtitle" class="text-[11px] text-slate-500 mt-1 break-words"></div>
+          <div id="originSubtitle" class="tb-subtitle text-[11px] text-slate-500 mt-1 break-words"></div>
           <div id="originDropdown" class="hidden tb-dropdown"></div>
         </div>
 
@@ -239,13 +245,13 @@
 
         <div class="relative min-w-0">
           <label for="destInput" class="block text-xs font-semibold text-slate-500 mb-1">Destination</label>
-          <div class="relative">
+          <div class="relative min-w-0">
             <input id="destInput" type="text" autocomplete="off" placeholder="Search Pune destination..."
               class="tb-input tb-input-with-clear" />
             <button id="destClearBtn" type="button" aria-label="Clear destination"
               class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-base font-bold">&times;</button>
           </div>
-          <div id="destSubtitle" class="text-[11px] text-slate-500 mt-1 break-words"></div>
+          <div id="destSubtitle" class="tb-subtitle text-[11px] text-slate-500 mt-1 break-words"></div>
           <div id="destDropdown" class="hidden tb-dropdown"></div>
         </div>
       </div>
