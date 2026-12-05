@@ -6,6 +6,8 @@
 
 Given an origin, destination, departure time, flexibility window, and vehicle mode (`2W` Two-Wheeler or `4W` Four-Wheeler), TravelBuddy maps the commute corridor, scans live English traffic reports and Marathi/English Pune City Traffic Police circulars, applies deterministic vehicle- and time-specific filtering, and returns an actionable verdict (**Depart at Usual Time**, **Depart 15–20 Mins Early**, or **Take an Alternate Route**) with Google Maps navigation links and optional daily push reminders via [ntfy.sh](https://ntfy.sh).
 
+> **See it in action:** [End-to-End Walkthrough, Demo GIF & Snapshots](docs/SHOWCASE.md)
+
 ---
 
 ## Table of Contents
@@ -71,6 +73,9 @@ Browser UI (app/static/index.html + app/static/app.js)
 TravelBuddy/
 ├── .gitignore                        # Ignores .env*, venvs, __pycache__, *.db
 ├── README.md                         # Project documentation
+├── docs/
+│   ├── SHOWCASE.md                   # End-to-end user walkthrough with GIF & snapshots
+│   └── assets/                       # Lightweight demo GIF and UI screenshots
 └── app/
     ├── Dockerfile                    # Python 3.11-slim container running Uvicorn on $PORT (default 8080)
     ├── requirements.txt              # Python dependencies
