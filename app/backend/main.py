@@ -96,9 +96,10 @@ async def create_briefing(req: BriefingRequest) -> BriefingResponse:
             dest_lng=req.dest_lng,
         )
     except Exception as exc:
+        err_detail = str(exc).strip() or exc.__class__.__name__
         raise HTTPException(
             status_code=503,
-            detail=f"Unable to fetch live commute update right now: {exc}",
+            detail=f"Unable to fetch live commute update right now: {err_detail}",
         ) from exc
 
 

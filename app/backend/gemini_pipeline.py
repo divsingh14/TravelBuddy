@@ -50,7 +50,7 @@ for parent in list(_current_path.parents)[:5]:
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 _http_opts = types.HttpOptions(
-    timeout=15000,
+    timeout=20000,
     retry_options=types.HttpRetryOptions(attempts=1),
 )
 client = (
@@ -119,10 +119,12 @@ def _is_non_retryable_tool_or_tier_error(exc: Exception) -> bool:
 
 
 def _should_failover_model(exc: Exception) -> bool:
+    if isinstance(exc, (TimeoutError, asyncio.TimeoutError)):
+        return True
     msg = str(exc).upper()
     return any(
         m in msg
-        for m in ("429", "RESOURCE_EXHAUSTED", "404", "NOT_FOUND", "503", "504", "DEADLINE_EXCEEDED", "UNAVAILABLE")
+        for m in ("429", "RESOURCE_EXHAUSTED", "404", "NOT_FOUND", "503", "504", "DEADLINE_EXCEEDED", "UNAVAILABLE", "TIMEOUT")
     )
 
 
@@ -142,7 +144,7 @@ async def call_with_retry(
 
 async def call_model_with_failover(
     coro_for_model: Callable[[str], Coroutine[Any, Any, T]],
-    timeout_sec: float = 12.0,
+    timeout_sec: float = 18.0,
 ) -> T:
     """Execute a Gemini call, failing over automatically if a model hits 429/404/5xx."""
     global ACTIVE_MODEL
@@ -410,13 +412,16 @@ async def _scan_stream(
     else:
         headlines_block = "No recent live headlines returned for this query."
 
-    summary_resp = await call_model_with_failover(
-        lambda m: client.aio.models.generate_content(
-            model=m,
-            contents=f"{summarize_instruction}\n\nLIVE HEADLINES:\n{headlines_block}",
+    try:
+        summary_resp = await call_model_with_failover(
+            lambda m: client.aio.models.generate_content(
+                model=m,
+                contents=f"{summarize_instruction}\n\nLIVE HEADLINES:\n{headlines_block}",
+            )
         )
-    )
-    summary_text = (summary_resp.text or "").strip() or headlines_block
+        summary_text = (summary_resp.text or "").strip() or headlines_block
+    except Exception:
+        summary_text = headlines_block
     return summary_text, rss_links[:5]
 
 
