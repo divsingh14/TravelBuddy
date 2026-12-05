@@ -6,7 +6,17 @@ See how **TravelBuddy** helps Pune commuters decide **when to leave**, **which r
 
 ---
 
-## End-to-End Flow (Animated Demo)
+## End-to-End Annotated Demo Video (`1.44 MB`, 1280×800 MP4)
+
+Watch the full interactive walkthrough with step-by-step instruction callout boxes, cursor click highlights, and live bottom narration:
+
+- **[Download / Watch Full HD Demo Video (`travelbuddy-demo.mp4` — 1.44 MB)](assets/travelbuddy-demo.mp4)**
+
+<video src="assets/travelbuddy-demo.mp4" controls width="100%"></video>
+
+---
+
+## Quick Preview (Animated GIF)
 
 ![TravelBuddy End-to-End Demo](assets/travelbuddy-demo.gif)
 
