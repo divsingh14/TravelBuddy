@@ -1,5 +1,7 @@
 # TravelBuddy — Pune Daily Commute Assistant
 
+**Live Public App (Google Cloud Run — `asia-south1`):** https://travelbuddy-332305104725.asia-south1.run.app
+
 **TravelBuddy** is a Pune-focused commute briefing and daily alert web application built with **FastAPI**, **Google Gemini (`google-genai`)**, **SQLite**, and a lightweight **HTML/Tailwind/Vanilla JS** frontend.
 
 Given an origin, destination, departure time, flexibility window, and vehicle mode (`2W` Two-Wheeler or `4W` Four-Wheeler), TravelBuddy maps the commute corridor, scans live English traffic reports and Marathi/English Pune City Traffic Police circulars, applies deterministic vehicle- and time-specific filtering, and returns an actionable verdict (**Depart at Usual Time**, **Depart 15–20 Mins Early**, or **Take an Alternate Route**) with Google Maps navigation links and optional daily push reminders via [ntfy.sh](https://ntfy.sh).

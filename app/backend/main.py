@@ -11,6 +11,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from .gemini_pipeline import GEMINI_API_KEY
 from .places_service import autocomplete_pune_places, reverse_geocode_pune
 from .reminder_scheduler import (
     create_reminder,
@@ -61,8 +62,8 @@ async def serve_index() -> FileResponse:
 
 
 @app.get("/health")
-async def health() -> dict[str, str]:
-    return {"status": "ok"}
+async def health() -> dict[str, Any]:
+    return {"status": "ok", "gemini_configured": bool(GEMINI_API_KEY)}
 
 
 @app.get("/api/places/autocomplete")
